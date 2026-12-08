@@ -930,6 +930,60 @@ var UnlimitedWindowTestCases = []struct{
 	},
 }
 
+func TestANSI_TimestampPrefixes(t *testing.T) {
+	const ts = "\x1b_bk;t=1700000000000\x07"
+	const prefix = "\x1b[0;90m2023-11-14T22:13:20Z \x1b[0m"
+
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "untagged lines are unchanged",
+			input: "hello\nworld\n",
+			want:  "hello\nworld\n",
+		},
+		{
+			name:  "tagged lines get a prefix",
+			input: ts + "hello\n" + ts + "world\n",
+			want:  prefix + "hello\n" + prefix + "world\n",
+		},
+		{
+			name:  "tag mid-line applies to the whole line",
+			input: "hel" + ts + "lo\n",
+			want:  prefix + "hello\n",
+		},
+		{
+			name:  "empty tagged lines get no prefix",
+			input: ts + "\n" + ts + "x\n",
+			want:  "\n" + prefix + "x\n",
+		},
+		{
+			name:  "prefix is gray and styles are reapplied",
+			input: "\x1b[31m" + ts + "red\n" + ts + "more\n",
+			want:  prefix + "\x1b[31mred\n" + prefix + "\x1b[31mmore\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// A one-line window, so all but the last line scroll out.
+			s, err := NewScreen(WithSize(80, 1), WithMaxSize(80, 1), WithRealWindow(), WithRenderer(&ANSIRenderer{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			s.ScrollOutFunc = func(line string) { out.WriteString(line) }
+			if _, err := s.Write([]byte(tc.input)); err != nil {
+				t.Fatal(err)
+			}
+			tail, _ := s.AsANSI(s.scrollOutRenderer.(*ANSIRenderer).Style())
+			if got := out.String() + tail; got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestUnlimitedWindowSize(t *testing.T) {
 	diffOpt := cmp.AllowUnexported(*new(screenLine), *new(node))
 	sizeOpt := WithMaxSize(100, 0)

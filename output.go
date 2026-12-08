@@ -214,6 +214,22 @@ func (l *screenLine) asPlain() string {
 	return line
 }
 
+// timestampPrefix returns a UTC timestamp prefix (e.g.
+// "2006-01-02T15:04:05Z ") for a line with Buildkite timestamp metadata, or ""
+// if the line has none. If parts carry several timestamps, the last one wins.
+func timestampPrefix(parts []screenLine) string {
+	bkmd := make(map[string]string)
+	for _, l := range parts {
+		maps.Copy(bkmd, l.metadata[bkNamespace])
+	}
+	millis, err := strconv.ParseInt(bkmd["t"], 10, 64)
+	if err != nil {
+		return ""
+	}
+	ts := time.Unix(millis/1000, (millis%1000)*1_000_000).UTC()
+	return ts.Format("2006-01-02T15:04:05Z") + " "
+}
+
 // lineToPlain joins parts of a line together and renders them as plain text,
 // optionally with a UTC timestamp prefix.
 func lineToPlain(parts []screenLine, timestamps bool) string {
@@ -224,18 +240,7 @@ func lineToPlain(parts []screenLine, timestamps bool) string {
 	var buf strings.Builder
 
 	if timestamps {
-		// Combine metadata - last metadata wins.
-		bkmd := make(map[string]string)
-		for _, l := range parts {
-			maps.Copy(bkmd, l.metadata[bkNamespace])
-		}
-		if t, ok := bkmd["t"]; ok {
-			if millis, err := strconv.ParseInt(t, 10, 64); err == nil {
-				ts := time.Unix(millis/1000, (millis%1000)*1_000_000).UTC()
-				buf.WriteString(ts.Format("2006-01-02T15:04:05Z"))
-				buf.WriteString(" ")
-			}
-		}
+		buf.WriteString(timestampPrefix(parts))
 	}
 
 	// Render the text content.
@@ -272,7 +277,7 @@ type ANSIRenderer struct {
 }
 
 func (r *ANSIRenderer) RenderLine(parts []screenLine, timestamps bool) string {
-	line, current := lineToANSI(parts, r.current)
+	line, current := lineToANSI(parts, timestamps, r.current)
 	r.current = current
 	return line
 }
@@ -281,7 +286,10 @@ func (r *ANSIRenderer) Style() style {
 	return r.current
 }
 
-func lineToANSI(parts []screenLine, current ...style) (string, style) {
+// lineToANSI renders parts of a line as ANSI. If timestamps is set, lines with
+// Buildkite timestamp metadata and visible content are prefixed with the
+// timestamp.
+func lineToANSI(parts []screenLine, timestamps bool, current ...style) (string, style) {
 	previous := style(0)
 	for _, s := range current {
 		previous |= s
@@ -313,6 +321,13 @@ func lineToANSI(parts []screenLine, current ...style) (string, style) {
 		}
 	}
 	var lineBuf outputBuffer
+	if timestamps && len(nodes) > 0 {
+		if prefix := timestampPrefix(parts); prefix != "" {
+			// Render the prefix in gray, then reset and reapply the line's styles.
+			lineBuf.WriteString("\u001b[0;90m" + prefix + "\u001b[0m")
+			previous = 0
+		}
+	}
 	for _, n := range nodes {
 		s := n.style
 		if n.blob == ' ' || n.blob == '\t' {
