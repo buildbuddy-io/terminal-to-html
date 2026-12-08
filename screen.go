@@ -644,14 +644,14 @@ func (s *Screen) AsANSI(current ... style) (string, style) {
 	for i, line := range s.screen {
 		if line.newline {
 			var ansiLine string
-			ansiLine, previousStyle = lineToANSI(s.screen[lineStart:i+1], previousStyle)
+			ansiLine, previousStyle = lineToANSI(s.screen[lineStart:i+1], s.Timestamps, previousStyle)
 			sb.WriteString(ansiLine)
 			lineStart = i+1
 		}
 	}
 	if lineStart < len(s.screen) {
 		var ansiLine string
-		ansiLine, previousStyle = lineToANSI(s.screen[lineStart:], previousStyle)
+		ansiLine, previousStyle = lineToANSI(s.screen[lineStart:], s.Timestamps, previousStyle)
 		sb.WriteString(ansiLine)
 	}
 
